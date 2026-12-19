@@ -379,7 +379,7 @@ let showSettled = false;       /* the 10-day fold, closed by default */
 const focusWhat = new URLSearchParams(location.search).get('show') || '';
 const SETTLE_DAYS = 10;
 const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-function todayISO() { return new Date().toISOString().slice(0, 10); }
+function todayISO() { return FLApp.localISO(); }
 
 function statusMeta(v) {
   const s = FLApp.statusMetaOf(v);

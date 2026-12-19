@@ -213,6 +213,7 @@ td input{background:rgba(0,0,0,.28);border:1px solid var(--cardBorder);color:var
 .trk-hint{display:block;font-size:10.5px;margin-top:2px;min-height:0;}
 .trk-c input{border-color:rgba(251,191,36,.6) !important;background:rgba(251,191,36,.06) !important;} .trk-c .trk-hint{color:#fbbf24;}
 .trk-g input{border-color:rgba(52,211,153,.45) !important;} .trk-g .trk-hint{color:var(--p);}
+.trk-miss input{border-color:#fbbf24 !important;background:rgba(251,191,36,.07) !important;}
 .trk-disc{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
 .inv-cell{white-space:nowrap;font-size:11.5px;}
 /* v5.7.49 — the whole Tracker row fits on a laptop: wider page on this tab
@@ -458,6 +459,8 @@ td input{background:rgba(0,0,0,.28);border:1px solid var(--cardBorder);color:var
   .ev,.kpi,.chart-card,.drill,.section,.rep{
     -webkit-backdrop-filter:none;backdrop-filter:none;background:var(--cardSolid);}
 }
+.share-month{display:flex;width:100%;align-items:center;justify-content:center;gap:8px;margin:0 0 14px;padding:12px 16px;border:0;border-radius:12px;font:700 14px Lato,Arial,sans-serif;cursor:pointer;color:#1a1205;background:linear-gradient(135deg,#fbbf24,#f59e0b);box-shadow:0 4px 18px rgba(245,158,11,.3);}
+.share-month:disabled{opacity:.8;cursor:wait;}
 </style>
 <link rel="stylesheet" href="type.css">
 <style id="type-roles">/* v5.7.44 type: this page's own labels, buttons and pills */
@@ -550,7 +553,7 @@ th{font-size:12px;font-weight:500;letter-spacing:0;text-transform:none;}
         <div id="tf-client"><label>Client name</label><input id="t-client" placeholder="e.g. Khalifa Rashed"><small class="trk-hint"></small></div>
         <div id="tf-mobile"><label>Mobile number</label><input id="t-mobile" inputmode="tel" placeholder="e.g. 050 123 4567"><small class="trk-hint"></small></div>
         <div id="tf-revenue"><label>Revenue (AED)</label><input id="t-rev" type="number" inputmode="decimal" placeholder="0.00"><small class="trk-hint"></small></div>
-        <div><label>Date order placed</label><input id="t-placed" type="date"></div>
+        <div id="tf-placed"><label>Date order placed</label><input id="t-placed" type="date"></div>
         <div id="tf-eventDate"><label>Date of the event</label><input id="t-event" type="date"><small class="trk-hint"></small></div>
         <div><label>Discount — % or AED</label><div class="trk-disc"><input id="t-disc" type="number" inputmode="decimal" placeholder="%"><input id="t-disc-amt" type="number" inputmode="decimal" placeholder="AED"></div></div>
         <div><label>Discounted amount (auto)</label><input id="t-after" disabled placeholder="—"></div>
@@ -737,6 +740,13 @@ function renderEvents() {
       '<span class="dr-meta">' + list.length + ' event' + (list.length !== 1 ? 's' : '') + ' · ' + AED(mTotal) + '<br><b>‹ back to months</b></span>';
     crumb.onclick = () => { openMonth = null; saveDrill(); renderEvents(); };
     box.appendChild(crumb);
+    if (FLApp.isAdmin() && list.length) {
+      const sb = document.createElement('button');
+      sb.className = 'share-month';
+      sb.innerHTML = '📤 Share month · ' + list.length + ' event' + (list.length !== 1 ? 's' : '');
+      sb.onclick = () => shareMonth(openYear, m, sb);
+      box.appendChild(sb);
+    }
     if (!list.length) {
       const e = document.createElement('div'); e.className = 'empty'; e.textContent = 'No events in this month.'; box.appendChild(e);
     }
@@ -837,6 +847,8 @@ function trkFillFromText(text) {
     r[k].check ? check++ : found++;
   });
   if (!document.getElementById('t-placed').value) document.getElementById('t-placed').value = trkToday();
+  /* a box the paste just filled is no longer missing - drop its amber */
+  document.querySelectorAll('#tab-tracker .trk-miss').forEach(b => { const i = b.querySelector('input'); if (i && i.value) b.classList.remove('trk-miss'); });
   document.getElementById('t-disc').value = ''; document.getElementById('t-disc-amt').value = '';
   if (r.discount) { document.getElementById(r.discount.pct ? 't-disc' : 't-disc-amt').value = r.discount.v; trkAfter(r.discount.pct ? 'pct' : 'amt'); }
   else trkAfter('pct');
@@ -856,7 +868,18 @@ async function addTrack() {
     revenue: parseFloat(document.getElementById('t-rev').value) || 0,
     discountPct: trkFormPct()
   };
-  if (!row.orderNo) { await FLApp.flAlert('Enter the order number.'); return; }
+  /* every box is needed except discount (not every order has one). Missing ones
+     turn amber and are named in the message; typing in a box clears its amber. */
+  const need = [['order', 'Order number', row.orderNo], ['client', 'Client name', row.client], ['mobile', 'Mobile number', row.mobile],
+    ['revenue', 'Revenue', row.revenue], ['placed', 'Date order placed', row.placed], ['eventDate', 'Date of the event', row.eventDate]];
+  need.forEach(([k]) => document.getElementById('tf-' + k).classList.remove('trk-miss'));
+  const missing = need.filter(n => !n[2]);
+  if (missing.length) {
+    missing.forEach(([k]) => { const b = document.getElementById('tf-' + k); b.classList.add('trk-miss');
+      b.querySelector('input').addEventListener('input', () => b.classList.remove('trk-miss'), { once: true }); });
+    await FLApp.flAlert('Please add before saving:\n\n• ' + missing.map(n => n[1]).join('\n• '));
+    return;
+  }
 
   /* Shopify order numbers are unique, so the same one twice is always a mistake —
      and a double-counted sale. Refuse it and point at the row already there. */
@@ -946,6 +969,136 @@ function flashTrackerRow(id) {
 /* admin-only inline editing on already-logged rows — customers sometimes add
    money or move the date after the order was first placed */
 /* client names are free text and go straight into an attribute — escape them */
+/* ══ Share month (admin only, Dec 2026) ══════════════════════════════════
+   One tap sends the whole month to the Event GP WhatsApp group: a month-total
+   card first, then every event's usual GP summary card in date order, with the
+   message already written. The event card is drawn exactly like the one in
+   event-editor.html (buildSummaryImage) - keep the two looking the same. */
+function shareCalc(ev) {
+  const sum = a => (a || []).reduce((s, l) => s + (parseFloat(l.qty) || 0) * (parseFloat(l.price) || 0), 0);
+  const flowers = sum(ev.flowers), sundries = sum(ev.sundries), other = sum(ev.other);
+  return Object.assign({ flowers, sundries, other }, calcEvent(ev));
+}
+function gpCardCanvas(head, title, meta, rows, big, footLine, framed) {
+  const W = 1080, rowH = 78, headH = 360, bigH = 250, footH = 150;
+  const H = headH + rows.length * rowH + bigH + footH;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const x = cv.getContext('2d');
+  const g = x.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#3a0210'); g.addColorStop(.6, '#550318'); g.addColorStop(1, '#6d0a24');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  if (framed) { x.strokeStyle = '#E6CCA1'; x.lineWidth = 6; x.strokeRect(24, 24, W - 48, H - 48); }
+  x.textAlign = 'center'; x.fillStyle = '#FFFFFF';
+  x.font = '700 64px "EB Garamond", Georgia, serif'; x.fillText('FLOWERS.AE', W / 2, 105);
+  x.fillStyle = '#E6CCA1'; x.fillRect(W / 2 - 60, 130, 120, 4);
+  x.font = '700 30px Lato, Arial'; x.fillText(head, W / 2, 185);
+  x.fillStyle = '#FFFFFF'; x.font = '700 ' + (framed ? 60 : 52) + 'px "EB Garamond", Georgia, serif';
+  x.fillText(title.slice(0, 30), W / 2, framed ? 268 : 265);
+  x.font = '400 30px Lato, Arial'; x.fillStyle = 'rgba(255,255,255,.75)'; x.fillText(meta, W / 2, 315);
+  let y = headH;
+  rows.forEach(([k, v]) => {
+    x.strokeStyle = 'rgba(230,204,161,.25)'; x.lineWidth = 1;
+    x.beginPath(); x.moveTo(70, y); x.lineTo(W - 70, y); x.stroke();
+    x.textAlign = 'left'; x.font = '400 32px Lato, Arial'; x.fillStyle = 'rgba(255,255,255,.85)'; x.fillText(k, 70, y + 52);
+    x.textAlign = 'right'; x.font = '700 32px Lato, Arial'; x.fillStyle = '#FFFFFF'; x.fillText(v, W - 70, y + 52);
+    y += rowH;
+  });
+  x.strokeStyle = '#E6CCA1'; x.lineWidth = 3; x.beginPath(); x.moveTo(70, y + 10); x.lineTo(W - 70, y + 10); x.stroke();
+  x.textAlign = 'left'; x.font = '400 34px Lato, Arial'; x.fillStyle = '#E6CCA1'; x.fillText('Profit', 70, y + 95);
+  x.textAlign = 'right'; x.font = '700 58px "EB Garamond", Georgia, serif';
+  x.fillStyle = big.profit >= 0 ? '#8fd8a8' : '#f2a0a0'; x.fillText(big.profitTxt, W - 70, y + 100);
+  x.textAlign = 'left'; x.font = '400 34px Lato, Arial'; x.fillStyle = '#E6CCA1'; x.fillText('GP margin', 70, y + 185);
+  x.textAlign = 'right'; x.font = '700 58px "EB Garamond", Georgia, serif';
+  x.fillStyle = big.gp >= GPT ? '#8fd8a8' : '#f2a0a0'; x.fillText(big.gp.toFixed(2) + '%', W - 70, y + 190);
+  x.font = '400 26px Lato, Arial'; x.fillStyle = 'rgba(230,204,161,.7)';
+  x.fillText('target ' + GPT + '%  →  ' + (big.gp - GPT >= 0 ? '+' : '') + (big.gp - GPT).toFixed(2) + '%', W - 70, y + 230);
+  y += bigH;
+  x.textAlign = 'center';
+  if (footLine) { x.font = '700 ' + (footLine.size || 30) + 'px Lato, Arial'; x.fillStyle = footLine.color; x.fillText(footLine.text, W / 2, y + 45); }
+  x.font = '400 24px Lato, Arial'; x.fillStyle = 'rgba(230,204,161,.55)';
+  x.fillText('F L O W E R S . A E   ·   T H E   A R T   O F   G I F T I N G', W / 2, y + 105);
+  return cv;
+}
+function gpEventCard(ev) {
+  const c = shareCalc(ev);
+  const rows = [['Event budget', AED(c.budget)],
+    ...(c.discPct ? [['Discount (' + c.discPct + '%)', '− ' + AED(c.discount)], ['After discount', AED(c.after)]] : []),
+    ['Flowers', AED(c.flowers)], ['Sundries', AED(c.sundries)], ['Other cost', AED(c.other)], ['Total cost', AED(c.cost)]];
+  const meta = [ev.date ? new Date(ev.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '', ev.orderNo ? 'Order #' + ev.orderNo : ''].filter(Boolean).join('   ·   ');
+  const a = ev.approval || {};
+  const foot = a.status === 'approved' ? { text: '✓ APPROVED — ' + a.by, color: '#8fd8a8' }
+    : a.status === 'rejected' ? { text: '✕ NOT APPROVED — ' + (a.reason || ''), color: '#f2a0a0' } : null;
+  return gpCardCanvas('E V E N T   G P   S U M M A R Y', ev.name || 'Event', meta, rows, { profit: c.profit, profitTxt: AED(c.profit), gp: c.gp }, foot, false);
+}
+function monthTotals(list) {
+  const T = { n: list.length, budget: 0, after: 0, flowers: 0, sundries: 0, other: 0, cost: 0, profit: 0, ok: 0 };
+  list.forEach(ev => { const c = shareCalc(ev); ['budget', 'after', 'flowers', 'sundries', 'other', 'cost', 'profit'].forEach(k => T[k] += c[k]);
+    if ((ev.approval || {}).status === 'approved') T.ok++; });
+  T.gp = T.after ? T.profit / T.after * 100 : 0;
+  return T;
+}
+function gpMonthCard(T, label) {
+  const rows = [['Events', String(T.n)], ['Sales (budget)', AEDw(T.budget)],
+    ...(Math.round(T.budget) !== Math.round(T.after) ? [['After discount', AEDw(T.after)]] : []),
+    ['Flowers', AEDw(T.flowers)], ['Sundries', AEDw(T.sundries)], ['Other cost', AEDw(T.other)], ['Total cost', AEDw(T.cost)]];
+  const meta = T.n + ' event' + (T.n === 1 ? '' : 's') + (T.ok ? '   ·   ' + T.ok + ' approved' : '');
+  return gpCardCanvas('M O N T H   G P   S U M M A R Y', label, meta, rows, { profit: T.profit, profitTxt: AEDw(T.profit), gp: T.gp },
+    { text: 'Each event follows in the next ' + T.n + ' card' + (T.n === 1 ? '' : 's'), color: '#E6CCA1', size: 28 }, true);
+}
+function shareMonthMessage(T, label) {
+  return 'Hi Ms Jo, ' + label + ' GP sheets are ready for your review. ' + T.n + ' event' + (T.n === 1 ? '' : 's') + ' · GP ' + T.gp.toFixed(1) + '%.';
+}
+async function shareMonth(y, m, btn) {
+  if (!FLApp.isAdmin()) return;
+  const list = FLApp.eventsAll().filter(e => e.date && e.date.slice(0, 4) === String(y) && parseInt(e.date.slice(5, 7)) === m)
+    .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  if (!list.length) return;
+  const label = MONTH_NAMES[m - 1] + ' ' + y, base = 'GP-' + MONTH_NAMES[m - 1] + '-' + y;
+  const old = btn.innerHTML; btn.disabled = true;
+  const step = t => { btn.textContent = t; };
+  try {
+    await document.fonts.ready;
+    try { await Promise.all([document.fonts.load('700 64px "EB Garamond"'), document.fonts.load('700 30px Lato'), document.fonts.load('400 30px Lato')]); } catch (e) {}
+    const T = monthTotals(list), text = shareMonthMessage(T, label);
+    const cards = [{ name: '01-month-summary.png', cv: gpMonthCard(T, label) }];
+    for (let i = 0; i < list.length; i++) {
+      step('Preparing ' + (i + 1) + ' of ' + list.length + '…');
+      if (i % 5 === 0) await new Promise(r => setTimeout(r, 0));   /* keep the screen responsive */
+      const ev = list[i];
+      const nm = String(i + 2).padStart(2, '0') + '-' + ((ev.name || 'event').replace(/[^\w\d]+/g, '-').replace(/^-|-$/g, '') || 'event') + (ev.orderNo ? '-' + String(ev.orderNo).replace(/\D/g, '') : '') + '.png';
+      cards.push({ name: nm, cv: gpEventCard(ev) });
+    }
+    step('Opening share…');
+    try { await navigator.clipboard.writeText(text); } catch (e) {}
+    if (FLApp.isAndroidApp && FLApp.isAndroidApp()) {
+      const uris = [];
+      for (const c of cards) {
+        const w = await Capacitor.Plugins.Filesystem.writeFile({ path: base + '/' + c.name, data: c.cv.toDataURL('image/png').split(',')[1], directory: 'CACHE', recursive: true });
+        uris.push(w.uri);
+      }
+      await Capacitor.Plugins.Share.share({ title: label + ' GP summary', text, files: uris, dialogTitle: 'Send ' + label });
+      return;
+    }
+    const blobs = await Promise.all(cards.map(c => new Promise(r => c.cv.toBlob(b => r(new File([b], c.name, { type: 'image/png' })), 'image/png'))));
+    if (!window.flUpdate && navigator.canShare && navigator.canShare({ files: blobs })) {
+      try { await navigator.share({ files: blobs, text, title: label + ' GP summary' }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    /* PC: every card saves into one folder in Downloads (the desktop app puts
+       files named "GP-Month-Year__…" there without asking, then opens the folder) */
+    for (const f of blobs) {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = base + '__' + f.name;
+      document.body.appendChild(a); a.click(); a.remove();
+      await new Promise(r => setTimeout(r, 150));
+    }
+    await FLApp.flAlert(cards.length + ' cards saved to Downloads › ' + base + '.\n\nThe message is copied: drop the cards into WhatsApp and press Ctrl+V.\n\n' + text);
+  } catch (e) {
+    await FLApp.flAlert('Could not prepare the month: ' + (e.message || e));
+  } finally {
+    btn.disabled = false; btn.innerHTML = old;
+  }
+}
+
 function esc(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -1282,8 +1435,8 @@ function renderMonthly() {
   const fig = n => '<span class="cur">AED</span>' + (n < 0 ? '−' : '') + whole(Math.abs(n));
   const gap = kGp - GPT;
   html += '<div class="kpis">' +
-    '<div class="kpi lead"><div class="kl">Sales</div><div class="kv">' + fig(kB) + '</div>' +
-      '<div class="kd">After discounts <b>AED ' + whole(kA) + '</b></div><div class="kd">' + kCount + ' events in ' + kLabel + '</div></div>' +
+    '<div class="kpi lead"><div class="kl">Sales</div><div class="kv">' + fig(kA) + '</div>' +
+      '<div class="kd">Before discount <b>AED ' + whole(kB) + '</b></div><div class="kd">' + kCount + ' events in ' + kLabel + '</div></div>' +
     '<div class="kpi"><div class="kl">Total cost</div><div class="kv">' + fig(kC) + '</div><div class="kd">Flowers, sundries and other</div></div>' +
     '<div class="kpi"><div class="kl">Profit</div><div class="kv' + (kP < 0 ? ' neg' : '') + '">' + fig(kP) + '</div><div class="kd">Commission <b>AED ' + whole(kP > 0 ? kP * 0.1 : 0) + '</b></div></div>' +
     '<div class="kpi"><div class="kl">GP margin</div><div class="kv">' + kGp.toFixed(1) + '<span class="pc">%</span></div>' +
@@ -1305,7 +1458,7 @@ function renderMonthly() {
     const rows = mlist.map(ev => {
       const c = calcEvent(ev);
       tB += c.budget; tD += c.discount; tA += c.after; tC += c.cost; tP += c.profit; tCom += c.commission;
-      return '<tr><td><b>' + (ev.orderNo || '—') + '</b></td><td>' + (ev.name || '') + '</td><td>' + AED(c.budget) + '</td>' +
+      return '<tr><td><b>' + esc(ev.orderNo || '—') + '</b></td><td>' + esc(ev.name || '') + '</td><td>' + AED(c.budget) + '</td>' +
         '<td>' + (c.discPct ? c.discPct + '%' : '—') + '</td><td>' + AED(c.after) + '</td><td>' + AED(c.cost) + '</td>' +
         '<td class="' + (c.profit >= 0 ? 'pos' : 'neg') + '">' + AED(c.profit) + '</td>' +
         '<td class="' + (c.gp >= GPT ? 'pos' : 'neg') + '">' + c.gp.toFixed(2) + '%</td>' +

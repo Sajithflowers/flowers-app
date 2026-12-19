@@ -1156,8 +1156,21 @@ const FLApp = (() => {
      run long afterwards. (Same trap as SETTING_DEFAULTS, Sep 2026.) */
   const WHATS_NEW = {
     admin: [
-      ['Tracker fits the screen',
-       'The whole Tracker row now fits on a laptop without scrolling sideways. The invoice column is just the tick and your request number; hover the tick to see the date.']
+      ['Share month', 'GP sheets › Events › open a month › Share month sends every card for that month at once, with a month-total card first and the message already written.'],
+      ['Tracker needs every box', 'Adding an order now asks for every box except discount, and tells you which ones are missing.'],
+      ['Get latest', 'The gold button at the top of the dashboard brings in everyone\'s newest changes straight away.'],
+      ['Event Outlook', 'A new panel on the dashboard shows how busy the next 15 days are, with busy days (3 or more events) in amber.'],
+      ['Busy days', 'The Event Calendar shows the busy days in the next 60 days.'],
+      ['Sync is faster', 'Data now comes down in small pieces, so sync no longer gets stuck.']
+    ],
+    ceo: [
+      ['Get latest', 'The gold button at the top of the dashboard brings in everyone\'s newest changes straight away.'],
+      ['Event Outlook', 'A new panel on the dashboard shows how busy the next 15 days are, with busy days (3 or more events) in amber.'],
+      ['Fairer "vs last year"', 'This month is now compared with last year using events up to today only.']
+    ],
+    finance: [
+      ['Get latest', 'The gold button at the top of the dashboard brings in everyone\'s newest changes straight away.'],
+      ['Event Outlook', 'A new panel on the dashboard shows how busy the next 15 days are, with busy days (3 or more events) in amber.']
     ]
   };
   const SEEN_VERSION_KEY = 'fl_last_version';
@@ -1294,8 +1307,17 @@ const FLApp = (() => {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), ms || FETCH_MS);
     return fetch(url, Object.assign({}, opts || {}, { signal: ctl.signal }))
-      .then(r => { clearTimeout(timer); return r; },
-            e => { clearTimeout(timer); throw e; });
+      /* keep the time limit running until the BODY is read too - clearing it when
+         the headers arrived let a stalled download hang sync on "Syncing…" for good */
+      .then(r => {
+        const done = () => clearTimeout(timer);
+        ['json', 'text', 'blob', 'arrayBuffer'].forEach(k => {
+          if (typeof r[k] !== 'function') return;
+          const f = r[k].bind(r);
+          r[k] = () => f().finally(done);
+        });
+        return r;
+      }, e => { clearTimeout(timer); throw e; });
   }
   const crumbs = [];
   function crumb(x) { try { crumbs.push({ t: Date.now(), x: String(x).slice(0, 80) }); if (crumbs.length > 8) crumbs.shift(); } catch (e) {} }
@@ -1449,6 +1471,23 @@ const FLApp = (() => {
     return idx;
   }
 
+  /* Download in pages (Dec 2026). Supabase hands back at most 1,000 rows per
+     request and the table passed that; and one request for everything grew to
+     ~26 MB (invoice photos inside the events), more than FETCH_MS allows, so the
+     daily full pull timed out every time and sync sat stuck. Small pages, each
+     with its own generous time limit, fix both. Stable order so pages don't overlap. */
+  const PULL_PAGE_MS = 90000;
+  async function fetchPaged(url, headers, page) {
+    const out = [];
+    for (let off = 0; ; off += page) {
+      const r = await fetchT(url + '&order=id.asc&limit=' + page + '&offset=' + off, { headers }, PULL_PAGE_MS);
+      if (!r.ok) throw new Error('pull ' + r.status);
+      const rows = await r.json();
+      out.push(...rows);
+      if (rows.length < page) return out;
+    }
+  }
+
   /* returns full rows the incremental pull missed (empty array if none/not due) */
   async function reconcileMissingRows(headers, alreadyPulled, force) {
     try {
@@ -1457,9 +1496,7 @@ const FLApp = (() => {
       const due = force || reconcileASAP || (!hidden && Date.now() - last >= RECONCILE_EVERY_MS);
       if (!due) return [];
       reconcileASAP = false;
-      const res = await fetchT(SYNC.url + '/rest/v1/fl_shared?select=id,kind,updated,deleted&kind=neq.log', { headers });
-      if (!res.ok) return [];
-      const manifest = await res.json();
+      const manifest = await fetchPaged(SYNC.url + '/rest/v1/fl_shared?select=id,kind,updated,deleted&kind=neq.log', headers, 500);
       localStorage.setItem(RECONCILE_KEY, String(Date.now()));
 
       const local = localRowIndex();
@@ -1504,9 +1541,9 @@ const FLApp = (() => {
 
       /* fetch in chunks so the URL can't grow unbounded */
       const out = [];
-      for (let i = 0; i < need.length; i += 40) {
-        const ids = need.slice(i, i + 40).map(id => '"' + id + '"').join(',');
-        const r2 = await fetchT(SYNC.url + '/rest/v1/fl_shared?select=id,kind,data,deleted,updated&id=in.(' + encodeURIComponent(ids) + ')', { headers });
+      for (let i = 0; i < need.length; i += 10) {   /* 10: events carry photos */
+        const ids = need.slice(i, i + 10).map(id => '"' + id + '"').join(',');
+        const r2 = await fetchT(SYNC.url + '/rest/v1/fl_shared?select=id,kind,data,deleted,updated&id=in.(' + encodeURIComponent(ids) + ')', { headers }, PULL_PAGE_MS);
         if (r2.ok) out.push(...await r2.json());
       }
       return out;
@@ -1552,9 +1589,8 @@ const FLApp = (() => {
         const from = new Date(new Date(lastStamp).getTime() - 120000).toISOString();
         pullUrl += '&updated=gte.' + encodeURIComponent(from);
       }
-      const res = await fetchT(pullUrl, { headers });
-      if (!res.ok) throw new Error('pull ' + res.status);
-      let remote = await res.json();
+      /* 25 rows a page: one event can carry ~0.7 MB of photos */
+      let remote = await fetchPaged(pullUrl, headers, 25);
 
       /* catch anything the cursor skipped (see reconcileMissingRows) — the
          rows come back in the same shape, so the merge below handles them
@@ -1821,7 +1857,7 @@ const FLApp = (() => {
      New releases are published to Supabase storage. Phones get a
      tap-to-update banner; the Windows app downloads silently via
      electron-updater and the banner restarts it. */
-  const APP_VERSION = '5.7.49';
+  const APP_VERSION = '5.7.50';
   const UPDATE_BASE = SYNC.url + '/storage/v1/object/public/updates';
   const IS_ELECTRON = /electron/i.test(navigator.userAgent);
 
@@ -2238,7 +2274,7 @@ const FLApp = (() => {
      date has not already gone by — a quote for last month's party is not money
      coming in. Ones with no date at all are kept apart rather than guessed about. */
   function enquiryBuckets() {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localISO();
     const val = e => parseFloat(e.quoteValue) || 0;
     const open = enquiriesAll().filter(enquiryIsOpen);
     const live = open.filter(e => e.eventDate && e.eventDate >= today);
@@ -2254,7 +2290,7 @@ const FLApp = (() => {
      Only months from the current one onward — earlier months are finished and
      already shown on the dashboard's own charts. */
   function bookedByMonth() {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localISO();
     const thisMonth = today.slice(0, 7);
     const after = t => (t.revenue || 0) * (1 - (t.discountPct || 0) / 100);
     const by = {};
@@ -2311,7 +2347,7 @@ const FLApp = (() => {
   }
 
   function dataCheck() {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localISO();
     const evs = eventsAll(), trk = trackerAll(), enq = enquiriesAll();
     const out = [];
     const add = (ok, text, detail) => out.push({ ok, text, detail: detail || '' });
@@ -2387,7 +2423,11 @@ const FLApp = (() => {
     return out;
   }
 
-  return { register, login, logout, currentUser, guard, docs, getDoc, saveDoc, deleteDoc, activityLog, notify,
+  /* the calendar day in UAE (device) time - toISOString() is UTC, which is
+     still yesterday until 4am here */
+  function localISO(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+
+  return { localISO, register, login, logout, currentUser, guard, docs, getDoc, saveDoc, deleteDoc, activityLog, notify,
     appSettings, setAppSetting, appVersion, publishedVersion, storageStats, dataCheck,
     whatsNewFor, renderWhatsNew, markWhatsNewSeen,
     permissions, exportBackup, enquiryBuckets, bookedByMonth,

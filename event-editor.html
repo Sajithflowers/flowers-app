@@ -1020,7 +1020,7 @@ if (READONLY) {
   const orig = renderLines;
   renderLines = function (sec) { orig(sec); applyReadonly(); };
   const origSave = scheduleSave;
-  scheduleSave = function () { status.textContent = 'Review mode'; };
+  scheduleSave = function () { status.textContent = ''; };
 }
 
 ['flowers', 'sundries', 'other'].forEach(renderLines);
@@ -1031,7 +1031,7 @@ if (READONLY) {
   const n = document.getElementById('f-notes');
   if (n && !n.value.trim()) n.closest('.card').style.display = 'none';
 }
-status.textContent = READONLY ? 'Review mode — read only' : (params.get('id') ? 'Saved ✓' : 'New event');
+status.textContent = READONLY ? '' : (params.get('id') ? 'Saved ✓' : 'New event');
 
 /* ── Missing details: a live box at the top, and a check on "‹ Events".
    Only for whoever fills the sheet in; the CEO's review view is unchanged. ── */

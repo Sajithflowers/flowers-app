@@ -4,7 +4,14 @@
 <meta charset="UTF-8">
 <script>/* the entrance animation plays once per app session; refreshes after that update quietly */
 try { if (sessionStorage.getItem('fl_dash_seen')) document.documentElement.classList.add('noanim'); sessionStorage.setItem('fl_dash_seen', '1'); } catch (e) {}</script>
-<style>.noanim *, .noanim *::before, .noanim *::after { animation: none !important; } .noanim .live:not(.off) i { animation: dpulse 2s infinite !important; }</style>
+<style>.noanim *, .noanim *::before, .noanim *::after { animation: none !important; } .noanim .live:not(.off) i { animation: dpulse 2s infinite !important; }/* Event Outlook panel */
+.wl-k{display:flex;gap:34px;flex-wrap:wrap;margin-bottom:14px}.wl-k small{display:block;font:500 11px var(--mono);color:var(--ink3);text-transform:uppercase;letter-spacing:.05em}.wl-k b{font-size:22px;font-weight:600}.wl-k b.am{color:var(--amber)}.wl-k b.sm{font-size:16px;line-height:33px}
+.wl-s{display:flex;align-items:flex-end;gap:3px;height:72px;border-bottom:1px solid var(--cardBorder);padding-bottom:2px}.wl-s i{flex:1;border-radius:3px 3px 0 0;background:rgba(255,255,255,.06)}.wl-s i.l1{background:rgba(52,211,153,.3)}.wl-s i.l2{background:rgba(52,211,153,.7)}.wl-s i.l3{background:var(--amber)}
+.wl-a{display:flex;justify-content:space-between;font:400 11px var(--mono);color:var(--ink3);margin-top:5px}
+.wl-p{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}@media(max-width:760px){.wl-p{grid-template-columns:1fr 1fr}}
+.wl-p div{border:1px solid var(--cardBorder);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column}.wl-p span{font:500 11px var(--mono);color:var(--ink3);text-transform:uppercase}.wl-p b{font-size:18px;font-weight:600;margin:2px 0}.wl-p em{font-style:normal;color:var(--amber);font-size:12px;margin-left:6px}.wl-p small{color:var(--ink2);font-size:12.5px}
+.wl-a span{flex:1;text-align:center}
+</style>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/app-icon.png">
@@ -425,6 +432,15 @@ body{background-image:linear-gradient(rgba(29,185,122,.03) 1px,transparent 1px),
 .btn-board{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:8px;border:1px solid rgba(29,185,122,.45);
   background:rgba(29,185,122,.12);color:var(--ink);font:600 12.5px var(--ui);cursor:pointer;}
 .btn-board svg{width:15px;height:15px;stroke:var(--p);fill:none;stroke-width:1.8;}
+/* Get latest - gold so it stands out from the green "Live" pill beside it */
+.btn-board.btn-latest{background:linear-gradient(135deg,#fbbf24,#f59e0b) !important;color:#1a1205 !important;border:0 !important;font-weight:700;box-shadow:0 4px 18px rgba(245,158,11,.35);cursor:pointer;min-width:132px;justify-content:center;}
+.btn-board.btn-latest svg{stroke:#1a1205;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;}
+.btn-board.btn-latest.busy svg{animation:latestSpin 1s linear infinite;}
+@keyframes latestSpin{to{transform:rotate(360deg)}}
+.btn-board.btn-latest.ok{background:rgba(52,211,153,.15) !important;color:#34d399 !important;box-shadow:none;}
+.btn-board.btn-latest.ok svg{stroke:#34d399;}
+.btn-board.btn-latest.err{background:rgba(251,191,36,.12) !important;color:#fbbf24 !important;box-shadow:none;border:1px solid rgba(251,191,36,.5) !important;}
+.btn-board.btn-latest.err svg{stroke:#fbbf24;}
 .kl2 .tag.prov{background:rgba(var(--amberRGB),.14);color:var(--amber);}
 .rep-head{display:none;}
 @media (max-width:1099px){ .ig{grid-template-columns:1fr 1fr;} .ig .s2{grid-column:1/-1;} }
@@ -585,7 +601,7 @@ function salesRows() {
     agg.add(x.m);
   });
   FLApp.eventsAll().filter(e => e.date && !agg.has(e.date.slice(0, 7))).forEach(e => {
-    rows.push({ y: e.date.slice(0, 4), m: +e.date.slice(5, 7), amount: calcEvent(e).after });
+    rows.push({ y: e.date.slice(0, 4), m: +e.date.slice(5, 7), day: e.date.slice(0, 10), amount: calcEvent(e).after });
   });
   /* A sale happens when the order goes in the Tracker; the GP sheet is written
      afterwards, once the event is over. Counting only sheets made the current
@@ -598,7 +614,7 @@ function salesRows() {
   FLApp.trackerAll().forEach(t => {
     if (!t.eventDate || agg.has(t.eventDate.slice(0, 7))) return;
     if (costed.has(String(t.orderNo || '').trim())) return;   /* its sheet already counted it */
-    rows.push({ y: t.eventDate.slice(0, 4), m: +t.eventDate.slice(5, 7),
+    rows.push({ y: t.eventDate.slice(0, 4), m: +t.eventDate.slice(5, 7), day: t.eventDate.slice(0, 10),
                 amount: trackerAfter(t), uncosted: true });
   });
   /* admin's manual monthly totals beat everything for that month */
@@ -685,7 +701,11 @@ const ytdDelta = ytdPrev ? (ytd - ytdPrev) / ytdPrev * 100 : null;
    share of it — on 1 November, 1/30 of November last year, not the whole month */
 const monthPart = Math.min(1, now.getDate() / new Date(+CY, CM, 0).getDate());
 const mPrevYear = monthTotal(prevY, CM) * monthPart;
-const mDelta = mPrevYear ? (mSales - mPrevYear) / mPrevYear * 100 : null;
+/* and only THIS month's events up to today on our side - counting the whole
+   month's bookings against a few days of last year read +600% on the 2nd */
+const todayD = FLApp.localISO(now);
+const mSoFar = monthPart >= 1 ? mSales : ROWS.filter(r => r.y === CY && r.m === CM && (!r.day || r.day <= todayD)).reduce((s, r) => s + r.amount, 0);
+const mDelta = mPrevYear ? (mSoFar - mPrevYear) / mPrevYear * 100 : null;
 /* Sales targets: last year's same month + 10% (Admin can change the %), unless
    Admin typed a number for that month in Admin › Settings › Targets.
    The event-share target is per year; 5% for 2027 was set by the Finance Director. */
@@ -754,7 +774,7 @@ const deltaHtml = d => d == null ? '' :
   '<b class="' + (d >= 0 ? 'up' : 'down') + '">' + (d >= 0 ? '▲' : '▼') + ' ' + Math.abs(d).toFixed(0) + '%</b> vs last year';
 /* the compact form that sits on the same line as its own figure */
 const deltaInline = d => d == null ? '' :
-  '<span class="d ' + (d >= 0 ? 'up' : 'down') + '" title="vs the whole of ' + MONTHS[CM - 1] + ' ' + prevY + '">' +
+  '<span class="d ' + (d >= 0 ? 'up' : 'down') + '" title="events up to today vs the same share of ' + MONTHS[CM - 1] + ' ' + prevY + '">' +
   (d >= 0 ? '▲' : '▼') + ' ' + Math.abs(d).toFixed(0) + '%</span>';
 /* ── sparkline ────────────────────────────────────────────────────────
    Seven bars: this month and the six before it, walking back across the
@@ -1323,7 +1343,7 @@ renderYoy();
    orders are shown by order number, or by their GP sheet's event name. */
 const CAN_NAMES = FLApp.isAdmin();
 const SEES_ENQ = FLApp.isAdmin() || FLApp.isCeo();
-const today2 = new Date().toISOString().slice(0, 10);
+const today2 = FLApp.localISO();
 const ymOf = (y, m) => y + '-' + String(m).padStart(2, '0');
 const aedK = v => 'AED ' + fmtK(v);
 const aedN = v => 'AED ' + Math.round(v).toLocaleString('en-US');
@@ -1339,12 +1359,37 @@ const gpCls = g => g >= GPT ? 'ok' : g >= GPT - 10 ? 'mid' : 'bad';
   if (tag) { tag.className = 'tag prov'; tag.textContent = 'provisional · ' + monthEvs.length + '/' + monthOrders + ' costed'; }
 })();
 
-/* Board report button in the command bar */
+/* "Get latest" button in the command bar (Dec 2026 - replaced "Board report",
+   which only printed this page; Ctrl+P still prints it the same way). Sends this
+   device's waiting changes and fetches everyone else's now, instead of waiting
+   for the automatic round. Everyone who opens the dashboard gets it. */
 (function boardBtn() {
   const b = document.createElement('button');
-  b.className = 'btn-board';
-  b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>Board report';
-  b.onclick = () => window.print();
+  b.className = 'btn-board btn-latest';
+  const ICON = { go: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>', ok: '<path d="M20 6 9 17l-5-5"/>',
+                 err: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5h.01"/>' };
+  const show = (state, txt) => { b.className = 'btn-board btn-latest ' + state; b.innerHTML = '<svg viewBox="0 0 24 24">' + ICON[state === 'err' ? 'err' : state === 'ok' ? 'ok' : 'go'] + '</svg>' + txt; };
+  show('', 'Get latest');
+  const fp = () => String((localStorage.getItem('fl_events') || '').length) + ':' + (localStorage.getItem('fl_tracker') || '').length + ':' + (localStorage.getItem('fl_meta_monthly') || '').length + ':' + FLApp.eventsAll().length;
+  let busy = false;
+  b.onclick = () => {
+    if (busy) return;
+    if (!navigator.onLine || !FLApp.syncEnabled || !FLApp.syncEnabled()) { show('err', 'Couldn\x27t connect, try again'); setTimeout(() => show('', 'Get latest'), 4000); return; }
+    busy = true; show('busy', 'Updating…');
+    const before = fp();
+    let done = false;
+    const finish = st => {
+      if (done) return; done = true; busy = false;
+      if (st !== 'synced') { show('err', 'Couldn\x27t connect, try again'); setTimeout(() => show('', 'Get latest'), 4000); return; }
+      show('ok', 'All up to date');
+      /* something new came in - redraw the numbers */
+      if (fp() !== before) setTimeout(() => location.reload(), 900);
+      else setTimeout(() => show('', 'Get latest'), 3000);
+    };
+    FLApp.onSync(st => { if (st === 'synced' || st === 'offline' || st === 'storage-full') finish(st); });
+    setTimeout(() => finish('timeout'), 120000);
+    FLApp.syncNow();   /* if an automatic round is already running, its end answers us */
+  };
   const cmd = document.querySelector('.cmd');
   cmd.insertBefore(b, cmd.querySelector('.hero-links'));
   const rh = document.createElement('div');
@@ -1412,7 +1457,7 @@ const gpCls = g => g >= GPT ? 'ok' : g >= GPT - 10 ? 'mid' : 'bad';
       : '<div class="empty2">No GP sheets made for ' + MONTHS[CM - 1] + ' yet.</div>') + '</div>');
 
   /* ── 4. next 14 days ── */
-  const in14 = new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10);
+  const in14 = FLApp.localISO(new Date(Date.now() + 14 * 864e5));
   const soon = FLApp.trackerAll().filter(t => t.eventDate && t.eventDate >= today2 && t.eventDate <= in14).sort((a, b) => a.eventDate < b.eventDate ? -1 : 1);
   P.push('<div class="panel"><h4>Next 14 days<span class="r">' + soon.length + ' event' + (soon.length === 1 ? '' : 's') + ' · ' + aedK(soon.reduce((s, t) => s + trackerAfter(t), 0)) + '</span></h4>' +
     (soon.length ? '<div class="tl2">' + soon.slice(0, 7).map(t => { const s = sheetOf(t.orderNo);
@@ -1421,6 +1466,34 @@ const gpCls = g => g >= GPT ? 'ok' : g >= GPT - 10 ? 'mid' : 'bad';
       (soon.length > 7 ? '<div class="empty2">+ ' + (soon.length - 7) + ' more</div>' : '') + '</div>' +
       '<div class="legend2" style="margin-top:6px"><span><i style="background:var(--p);border-radius:50%"></i>sheet made</span><span><i style="border:2px solid var(--amber);border-radius:50%;background:none"></i>sheet to make</span></div>'
       : '<div class="empty2">Nothing booked in the next two weeks.</div>') + '</div>');
+
+  /* ── 4b. Event Outlook · next 15 days: how busy the coming days are.
+     Numbers only, no client names (Jo sees it). Busy day = 3+ events. ── */
+  (function () {
+    const D = 15, pad = n => String(n).padStart(2, '0');
+    const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+    const days = [];
+    for (let i = 0; i < D; i++) { const d = new Date(t0); d.setDate(d.getDate() + i); days.push({ d, k: iso(d), n: 0, v: 0 }); }
+    const at = {}; days.forEach(x => at[x.k] = x);
+    FLApp.trackerAll().forEach(t => { const x = at[t.eventDate]; if (x) { x.n++; x.v += trackerAfter(t); } });
+    const tot = days.reduce((s, x) => s + x.n, 0), val = days.reduce((s, x) => s + x.v, 0);
+    const busy = days.filter(x => x.n >= 3);
+        const pk = days.reduce((m, x) => x.n > m.n ? x : m, days[0]);
+    const MS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], WD = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    const f = d => d.getDate() + ' ' + MS[d.getMonth()];
+    const mx = Math.max(3, ...days.map(x => x.n));
+    const top = busy.slice().sort((a, b) => b.n - a.n || a.d - b.d).slice(0, 4).sort((a, b) => a.d - b.d);
+    P.push('<div class="panel s3 wl"><h4>Event Outlook · next 15 days<span class="r">' + f(days[0].d) + ' – ' + f(days[D - 1].d) + '</span></h4>' +
+      '<div class="wl-k"><div><small>Events booked</small><b>' + tot + '</b></div><div><small>Value booked</small><b>' + aedK(val) + '</b></div>' +
+      '<div><small>Busy days · 3+ events</small><b class="am">' + busy.length + '</b></div>' +
+      (pk.n ? '<div><small>Busiest day</small><b class="sm">' + WD[pk.d.getDay()] + ' ' + f(pk.d) + ' · ' + pk.n + ' events</b></div>' : '') + '</div>' +
+      '<div class="wl-s">' + days.map(x => '<i class="' + (x.n >= 3 ? 'l3' : x.n == 2 ? 'l2' : x.n ? 'l1' : '') + '" style="height:' + (x.n ? Math.max(12, x.n / mx * 100) : 4) + '%" title="' + WD[x.d.getDay()] + ' ' + f(x.d) + ' · ' + x.n + ' event' + (x.n === 1 ? '' : 's') + '"></i>').join('') + '</div>' +
+      '<div class="wl-a">' + days.map(x => '<span>' + WD[x.d.getDay()] + ' ' + x.d.getDate() + '</span>').join('') + '</div>' +
+      (top.length ? '<div class="wl-p">' + top.map(x => '<div><span>' + WD[x.d.getDay()] + ' · ' + f(x.d) + '</span><b>' + x.n + ' events' + (x.n === mx ? '<em>peak</em>' : '') + '</b><small>' + aedK(x.v) + '</small></div>').join('') + '</div>'
+        : '<div class="empty2">No day with 3 or more events in the next 15 days.</div>') +
+      '<div class="legend2" style="margin-top:12px"><span><i style="background:rgba(52,211,153,.3)"></i>1 event</span><span><i style="background:rgba(52,211,153,.7)"></i>2 events</span><span><i style="background:var(--amber)"></i>3+ · busy day</span></div></div>');
+  })();
 
   /* ── 5. enquiry funnel + occasion mix (admin + CEO: finance cannot open Enquiries) ── */
   if (SEES_ENQ) {

@@ -168,6 +168,24 @@ body{background:var(--ground);background-attachment:fixed;color:var(--ink);font-
 .legend{gap:16px;align-items:center;}
 .legend-key{display:inline-flex;align-items:center;gap:7px;font:500 13px/1 var(--ui);color:var(--ink2);}
 .legend-key i{width:8px;height:8px;border-radius:50%;}
+/* Busy days · next 60 days (v5.7.50) */
+.busy-card{margin-top:16px;}
+.busy-hd{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px;}
+.busy-hd b{font:600 16px var(--ui);color:var(--ink);} .busy-hd span{color:var(--ink3);font-size:12px;}
+.busy-strip{display:grid;grid-template-columns:repeat(60,1fr);gap:2px;align-items:end;height:54px;}
+.busy-strip i{display:block;border-radius:2px;height:8%;background:rgba(255,255,255,.08);cursor:default;}
+.busy-strip i.l1{height:30%;background:rgba(52,211,153,.35);} .busy-strip i.l2{height:60%;background:rgba(52,211,153,.6);}
+.busy-strip i.l3{height:100%;background:#fbbf24;cursor:pointer;}
+.busy-ax{display:flex;justify-content:space-between;color:var(--ink3);font-size:11px;margin:4px 0 10px;}
+.busy-day{display:grid;grid-template-columns:120px 64px 1fr;gap:12px;align-items:center;padding:9px 0;border-top:1px solid rgba(255,255,255,.06);cursor:pointer;}
+.busy-day:hover{background:rgba(255,255,255,.02);}
+.busy-day .bd b{display:block;color:var(--ink);} .busy-day .bd span{color:var(--ink3);font-size:12px;}
+.busy-n{font:700 20px var(--ui);color:#fbbf24;} .busy-n small{display:block;font:400 11px var(--ui);color:var(--ink3);margin-top:-3px;}
+.busy-ev{color:var(--ink2);font-size:13px;} .busy-ev em{font-style:normal;color:var(--ink3);}
+.busy-none{color:var(--ink3);font-size:13px;padding:4px 0;}
+.busy-leg{display:flex;gap:14px;color:var(--ink3);font-size:11.5px;margin-top:10px;}
+.busy-leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;}
+@media (max-width:600px){ .busy-day{grid-template-columns:96px 52px 1fr;} }
 .legend-key.good i{background:var(--p);} .legend-key.chance i{background:var(--s);}
 
 .grid{gap:0;background:transparent;border:1px solid rgba(255,255,255,.08);border-radius:12px;margin-top:0;}
@@ -289,6 +307,7 @@ body{background:var(--ground);background-attachment:fixed;color:var(--ink);font-
     <div class="grid" id="calGrid"></div>
     <div class="agenda" id="calAgenda"></div>
   </div>
+  <div class="cal-card busy-card" id="busyCard"></div>
 </div>
 
 <div class="overlay" id="overlay" onclick="if(event.target===this)closeModal()">
@@ -307,7 +326,7 @@ const WD = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const now = new Date();
 let viewYear = now.getFullYear();
 let viewMonth = now.getMonth();
-const todayISO = now.toISOString().slice(0, 10);
+const todayISO = FLApp.localISO(now);
 
 function AED(n) { return 'AED ' + Number(n || 0).toLocaleString(); }
 function pad(n) { return String(n).padStart(2, '0'); }
@@ -347,7 +366,40 @@ function dayEvents(d) {
     .concat(chanceForDay(d).map(c => ({ type: isPast ? 'chance-past' : 'chance', name: c.text, sub: 'Tentative', amount: 0 })));
 }
 
+/* ── Busy days: every day in the next 60 with 3+ confirmed (Tracker) events,
+   so staff, cars and flower buying can be planned early. Always counts from
+   today, whatever month the calendar above is showing. ── */
+const BUSY_DAYS = 60, BUSY_MIN = 3;
+function renderBusy() {
+  const box = document.getElementById('busyCard');
+  const n0 = new Date();   /* fresh each time - the page may have stayed open overnight */
+  const t0 = new Date(n0.getFullYear(), n0.getMonth(), n0.getDate());
+  const isoOf = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const byDay = {};
+  FLApp.trackerAll().forEach(r => { if (r.eventDate) (byDay[r.eventDate] = byDay[r.eventDate] || []).push(r); });
+  const days = [];
+  for (let i = 0; i < BUSY_DAYS; i++) { const d = new Date(t0); d.setDate(d.getDate() + i); days.push({ d, i, rows: byDay[isoOf(d)] || [] }); }
+  const busy = days.filter(x => x.rows.length >= BUSY_MIN);
+  const fmt = d => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  const mid = days[Math.floor(BUSY_DAYS / 2)].d, last = days[BUSY_DAYS - 1].d;
+  box.innerHTML = '<div class="busy-hd"><b>Busy days · next ' + BUSY_DAYS + ' days</b><span>' + BUSY_MIN + '+ events on one day</span></div>' +
+    '<div class="busy-strip">' + days.map(x => '<i class="l' + Math.min(3, x.rows.length) + '" title="' + fmt(x.d) + ' · ' + x.rows.length + ' event' + (x.rows.length === 1 ? '' : 's') + '"' +
+      (x.rows.length >= BUSY_MIN ? ' onclick="busyOpen(\x27' + isoOf(x.d) + '\x27)"' : '') + '></i>').join('') + '</div>' +
+    '<div class="busy-ax"><span>Today ' + t0.getDate() + ' ' + MONTH_NAMES[t0.getMonth()].slice(0, 3) + '</span><span>' + MONTH_NAMES[mid.getMonth()].slice(0, 3) + '</span><span>' + last.getDate() + ' ' + MONTH_NAMES[last.getMonth()].slice(0, 3) + '</span></div>' +
+    (busy.length ? busy.map(x => { const tot = x.rows.reduce((a, r) => a + trkAmount(r), 0);
+      return '<div class="busy-day" onclick="busyOpen(\x27' + isoOf(x.d) + '\x27)"><div class="bd"><b>' + fmt(x.d) + '</b><span>' + (x.i === 0 ? 'today' : x.i === 1 ? 'tomorrow' : 'in ' + x.i + ' days') + '</span></div>' +
+        '<div class="busy-n">' + x.rows.length + '<small>events</small></div>' +
+        '<div class="busy-ev">' + x.rows.map(r => esc((isAdmin && r.client) || ('#' + r.orderNo))).join(' · ') + (tot ? ' <em>· ' + AED(Math.round(tot)) + '</em>' : '') + '</div></div>'; }).join('')
+      : '<div class="busy-none">No day with ' + BUSY_MIN + '+ events in the next ' + BUSY_DAYS + ' days.</div>') +
+    '<div class="busy-leg"><span><i style="background:rgba(52,211,153,.35)"></i>1 event</span><span><i style="background:rgba(52,211,153,.6)"></i>2</span><span><i style="background:#fbbf24"></i>' + BUSY_MIN + ' or more</span></div>';
+}
+function busyOpen(iso) {
+  viewYear = +iso.slice(0, 4); viewMonth = +iso.slice(5, 7) - 1; render();
+  openDay(+iso.slice(8, 10));
+}
+
 function render() {
+  renderBusy();
   document.getElementById('calTitle').textContent = MONTH_NAMES[viewMonth] + ' ' + viewYear;
   const grid = document.getElementById('calGrid');
   const firstDow = new Date(viewYear, viewMonth, 1).getDay();

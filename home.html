@@ -233,7 +233,7 @@ if (u) {
    would show a big number every day and quickly be ignored. Each line links to
    the page that clears it, and the whole strip stays hidden when all is clear. */
 function renderAttention() {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = FLApp.localISO();
   const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
   /* the cut-off for an event's month: the 19th of the month after it */
@@ -328,7 +328,7 @@ function drawAnnouncement() {
   const box = document.getElementById('annWrap');
   let a = null;
   try { a = JSON.parse(FLApp.appSettings().announce || 'null'); } catch (e) {}
-  const today = new Date().toISOString().slice(0, 10);
+  const today = FLApp.localISO();
   let closed = ''; try { closed = localStorage.getItem('fl_ann_closed') || ''; } catch (e) {}
   if (!a || !a.text || (a.until && a.until < today) || closed === a.at) { box.innerHTML = ''; return; }
   const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');

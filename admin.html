@@ -1218,7 +1218,7 @@ renderTidy('');
 
 /* ── shared date helpers ── */
 const DAY = 864e5;
-function isoDay(d) { return d.toISOString().slice(0, 10); }
+function isoDay(d) { return FLApp.localISO(d); }
 function fmtD(s) { return s ? new Date(s + 'T00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '—'; }
 /* ── Announcement banner: a synced setting, shown on every home screen ── */
 let annLevel = 'info';
