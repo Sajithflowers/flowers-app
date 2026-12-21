@@ -12,6 +12,7 @@
 <title>Client Occasions</title>
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="shell.css">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;}
 :root{--rouge:#1DB97A;--rouge-deep:#0A1A14;--champagne:#1DB97A;--champagne-soft:rgba(29,185,122,.14);--lace:#06100C;--terra:#F2F7F4;--muted:#A4B3AB;--border:rgba(255,255,255,.12);--good:#4ADE80;--pending:#F5A524;}
@@ -106,6 +107,12 @@ label{font-size:12.5px;font-weight:500;letter-spacing:0;text-transform:none;}
 
 /* button (1) */
 .add-btn{font-size:13px;font-weight:600;letter-spacing:0;text-transform:none;}
+/* Coming up · next 7 days */
+.soon-h{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#fbbf24;margin:2px 2px 8px;}
+#soonBox:not(:empty){margin-bottom:18px;}
+.occ.soon{border-color:rgba(251,191,36,.45) !important;background:rgba(251,191,36,.06) !important;}
+.soon-d{margin-left:auto;background:#fbbf24;color:#1a1205;border-radius:99px;padding:2px 10px;font-size:11.5px;font-weight:700;white-space:nowrap;}
+.act-done{background:rgba(52,211,153,.08) !important;color:#34d399 !important;border:1px solid rgba(52,211,153,.4) !important;}
 </style>
 </head>
 <body>
@@ -124,6 +131,7 @@ label{font-size:12.5px;font-weight:500;letter-spacing:0;text-transform:none;}
 </div>
 
 <div class="wrap">
+  <div id="soonBox"></div>
   <div class="card">
     <h2>＋ Add an occasion</h2>
     <label>Client name</label>
@@ -174,11 +182,11 @@ async function addOccasion() {
   document.getElementById('a-occasion').value = '';
   document.getElementById('a-date').value = '';
   document.getElementById('a-mobile').value = '';
-  render();
+  render(); renderSoon();
 }
 
 async function removeOccasion(id) {
-  if (await FLApp.flConfirm('Remove this occasion reminder?')) { FLApp.occasionDelete(id); render(); }
+  if (await FLApp.flConfirm('Remove this occasion reminder?')) { FLApp.occasionDelete(id); render(); renderSoon(); }
 }
 
 function render() {
@@ -233,6 +241,29 @@ function render() {
   box.innerHTML = html || '<div class="empty">Nothing for this month.</div>';
 }
 render();
+/* ── Coming up · next 7 days (Dec 2026) ── reminders from FLApp.occasionsUpcoming;
+   "Done for this year" clears one everywhere until next year */
+function escO(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+function renderSoon() {
+  const box = document.getElementById('soonBox');
+  const list = FLApp.occasionsUpcoming(7);
+  if (!list.length) { box.innerHTML = ''; return; }
+  const WD = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  box.innerHTML = '<div class="soon-h">Coming up · next 7 days</div>' + list.map(o => {
+    const d = new Date(o.next + 'T00:00:00'), wa = waDigits(o.mobile);
+    const msg = 'Hi ' + o.name + '! Hope you\'re doing well 🌸 Just checking in ahead of your ' + o.occasion.toLowerCase() + ' — would you like us to arrange flowers again this year?';
+    return '<div class="occ soon"><div class="occ-top"><h2>' + escO(o.name) + '</h2><span class="pill">' + escO(o.occasion) + '</span>' +
+      '<span class="soon-d">' + FLApp.occWhen(o.days) + '</span></div>' +
+      '<div class="meta"><b>' + WD[d.getDay()] + ' ' + fmtDate(o.next) + '</b>' + (o.mobile ? ' · ' + escO(o.mobile) : '') +
+        (o.orderNo ? ' · last order #' + escO(o.orderNo) : '') + '</div>' +
+      '<div class="actions">' + (wa ? '<a class="act-wa" target="_blank" href="https://wa.me/' + wa + '?text=' + encodeURIComponent(msg) + '">💬 WhatsApp</a>' +
+        '<a class="act-call" href="tel:+' + wa + '">📞 Call</a>' : '') +
+        '<button class="act-done" type="button" data-k="' + escO(o.key) + '">✓ Done for this year</button></div></div>';
+  }).join('');
+  box.querySelectorAll('.act-done').forEach(b => b.onclick = () => { FLApp.occasionMarkDone(b.dataset.k); renderSoon(); });
+  if (location.hash === '#soon') box.scrollIntoView({ block: 'start' });
+}
+renderSoon();
 
   const syncFp = () => (localStorage.getItem('fl_occasions') || '') + '|' + (localStorage.getItem('fl_events') || '');
   let lastFp = syncFp();
@@ -246,5 +277,6 @@ render();
     render();
   });
 </script>
+<script src="shell.js"></script>
 </body>
 </html>

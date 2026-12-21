@@ -12,6 +12,7 @@
 <title>Event GP Sheets</title>
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="shell.css">
 <style>
 *{box-sizing:border-box;margin:0;padding:0;}
 :root{--rouge:#1DB97A;--rouge-deep:#0A1A14;--champagne:#1DB97A;--champagne-soft:rgba(29,185,122,.14);--lace:#06100C;--terra:#F2F7F4;--muted:#A4B3AB;--border:rgba(255,255,255,.12);--good:#4ADE80;--pending:#F5A524;}
@@ -1203,7 +1204,19 @@ let trkInvFilter = false;
 const TRK_INV_FROM = '2026-11-01';
 /* a GP sheet is only made once the supplier invoice is in, so an order with a
    sheet counts as invoice requested AND received — never flagged */
-const trkHasSheet = r => !!r.orderNo && FLApp.eventsAll().some(e => String(e.orderNo || '').trim() === String(r.orderNo).trim());
+/* The order numbers that have a GP sheet are read ONCE per Tracker redraw. It used
+   to re-read every GP sheet (photos included, ~23 MB) for every single order,
+   hundreds of times per redraw, so ticking "invoice requested" froze the page
+   for seconds before the request-number box appeared (Dec 2026). */
+let trkSheetSet = null;
+function trkSheets() {
+  if (!trkSheetSet) {
+    trkSheetSet = new Set(FLApp.eventsAll().map(e => String(e.orderNo || '').trim()).filter(Boolean));
+    setTimeout(() => { trkSheetSet = null; }, 0);   /* fresh again on the next redraw */
+  }
+  return trkSheetSet;
+}
+const trkHasSheet = r => !!r.orderNo && trkSheets().has(String(r.orderNo).trim());
 const trkInvDue = r => !!r.eventDate && r.eventDate >= TRK_INV_FROM && r.eventDate <= trkToday() && !trkHasSheet(r);
 function trkInvoice(id, on) {
   trkPatch(id, 'supplierInvoice', on ? trkToday() : '');
@@ -1270,7 +1283,7 @@ function renderTracker() {
   const rows = FLApp.trackerAll().filter(matches)
     .filter(r => !(showClient && trkInvFilter) || (trkInvDue(r) && !r.supplierInvoice)).sort((a, b) =>
     (b[dateField] || b[fallbackField] || '').localeCompare(a[dateField] || a[fallbackField] || ''));
-  const gpOrders = new Set(FLApp.eventsAll().map(e => e.orderNo).filter(Boolean));
+  const gpOrders = new Set(FLApp.eventsAll().map(e => e.orderNo).filter(Boolean));   /* one read per redraw: fine */
   tb.innerHTML = '';
   if (!rows.length) {
     tb.innerHTML = '<tr><td colspan="12" style="color:var(--muted);font-style:italic;">' +
@@ -1880,5 +1893,6 @@ setTimeout(() => document.body.classList.add('settled'), 700);
 /* keep the filter chip in step when the page arrived with ?filter= */
 if (evFilter !== 'all') setFilter(evFilter); else renderEvents();
 </script>
+<script src="shell.js"></script>
 </body>
 </html>

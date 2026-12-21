@@ -12,6 +12,7 @@
 <title>Flowers.ae — Home</title>
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="shell.css">
 <style>
 /* ── Home, redesigned 26 Oct 2026 ──────────────────────────────────
    CSS only. Every class and id the page and app.js rely on is kept, so
@@ -161,7 +162,7 @@ body{font-family:var(--ui);background:var(--pg);color:var(--tx);min-height:100vh
     <div class="icon">📈</div>
     <div>
       <h2>Dashboard <span id="dash-badge" style="display:none;background:rgba(245,165,36,.18);color:#F5A524;border:1px solid rgba(245,165,36,.4);font-size:10px;font-weight:700;padding:3px 9px;border-radius:999px;vertical-align:2px;font-family:var(--num);letter-spacing:.5px;"></span></h2>
-      <p>Sales, GP, charts, pending approvals &amp; top clients</p>
+      <p>Sales, GP, charts &amp; pending approvals</p>
     </div>
     <span class="arrow">›</span>
   </a>
@@ -170,7 +171,7 @@ body{font-family:var(--ui);background:var(--pg);color:var(--tx);min-height:100vh
     <div class="icon">🧰</div>
     <div>
       <h2>Event Tools</h2>
-      <p id="eventtools-desc">Calculator, timelines, quotations &amp; proposals — all in one place</p>
+      <p id="eventtools-desc">Calculator, quotations, enquiries, calendar &amp; occasions</p>
     </div>
     <span class="arrow">›</span>
   </a>
@@ -217,7 +218,7 @@ if (u) {
     }
   }
   FLApp.renderWhatsNew('whatsNew');
-  if (FLApp.isAdmin()) renderAttention();
+  if (FLApp.isAdmin()) { renderAttention(); FLApp.occasionPopup(); }
   if (r === 'finance') {
     /* accountant sees dashboard, Event GP Sheets, and Event Tools (Expense Sheet only, gated inside tools.html) */
     document.querySelectorAll('.tool').forEach(t => { if (t.id !== 'tool-events' && t.id !== 'tool-dash' && t.id !== 'tool-eventtools') t.style.display = 'none'; });
@@ -315,6 +316,18 @@ function renderAttention() {
       due: '' });
   }
 
+  /* 6 — client occasions in the next 7 days (birthdays and anniversaries from
+     event sheets, and everything added on Client Occasions) */
+  const occ = FLApp.occasionsUpcoming(7);
+  if (occ.length) {
+    const MO = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const d = new Date(occ[0].next + 'T00:00:00');
+    const nm = String(occ[0].name).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    lines.unshift({ href: 'occasions.html#soon',
+      text: '🎂 <b>' + occ.length + '</b> client occasion' + (occ.length > 1 ? 's' : '') + ' in the next 7 days',
+      due: 'next: ' + nm + ' · ' + (occ[0].days < 2 ? FLApp.occWhen(occ[0].days) : d.getDate() + ' ' + MO[d.getMonth()]) });
+  }
+
   if (!lines.length) return;                      /* nothing to do — stay hidden */
   document.getElementById('attn-lines').innerHTML = lines.map(l =>
     '<a href="' + l.href + '">' + l.text + (l.due ? '<span class="due">' + l.due + '</span>' : '') + '</a>'
@@ -345,5 +358,6 @@ drawAnnouncement();
 window.addEventListener('focus', drawAnnouncement);
 setInterval(drawAnnouncement, 60000);
 </script>
+<script src="shell.js"></script>
 </body>
 </html>

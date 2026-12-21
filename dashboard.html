@@ -22,6 +22,7 @@ try { if (sessionStorage.getItem('fl_dash_seen')) document.documentElement.class
 <title>Flowers.ae — Dashboard</title>
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="shell.css">
 <style>
 /* ── Dashboard, redesigned 27 Oct 2026 ─────────────────────────────
    CSS only. Every class name the render JS writes is kept, so not one
@@ -521,6 +522,7 @@ body.board .tgt{break-inside:avoid}
     <button class="pending" id="pendingBanner" style="display:none;"></button>
     <button class="pending" id="expensePendingBanner" style="display:none;"></button>
     <button class="pending" id="financeReadyBanner" style="display:none;"></button>
+    <button class="pending" id="occBanner" style="display:none;"></button>
   </div>
 
   <!-- BELOW the approval banners, deliberately: nothing may come between the
@@ -683,6 +685,24 @@ if (FLApp.role(me) === 'finance') {
     readyBanner.onclick = () => location.href = 'expenses.html';
     document.querySelector('.pending-row').classList.add('split');
   }
+}
+
+/* ── client occasions in the next 7 days — ADMIN ONLY (Jo and finance never see
+   client occasions). Same list as Home and Client Occasions. ── */
+if (FLApp.isAdmin()) {
+  const occ = FLApp.occasionsUpcoming(7);
+  const ob = document.getElementById('occBanner');
+  if (occ.length) {
+    const d = new Date(occ[0].next + 'T00:00:00');
+    const nm = String(occ[0].name).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    ob.style.display = '';
+    ob.innerHTML = '<span class="num">' + occ.length + '</span>' +
+      '<span class="txt"><span class="t1">🎂 client occasion' + (occ.length > 1 ? 's' : '') + ' in the next 7 days</span><br>' +
+      '<span class="t2">next: ' + nm + ' · ' + (occ[0].days < 2 ? FLApp.occWhen(occ[0].days) : d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3)) + '</span></span><span class="go">›</span>';
+    ob.onclick = () => location.href = 'occasions.html#soon';
+    document.querySelector('.pending-row').classList.add('split');
+  }
+  FLApp.occasionPopup();
 }
 
 FLApp.renderWhatsNew('whatsNew');
@@ -974,7 +994,8 @@ renderYoy();
 
 /* live refresh only when sync actually brings new data */
 if (FLApp.syncEnabled()) {
-  const fingerprint = () => String((localStorage.getItem('fl_events') || '').length) + ':' + FLApp.eventsAll().length + ':' + (localStorage.getItem('fl_meta_monthly') || '').length;
+  /* lengths only: reading every GP sheet here cost ~70 ms per sync (Dec 2026) */
+  const fingerprint = () => String((localStorage.getItem('fl_events') || '').length) + ':' + (localStorage.getItem('fl_tracker') || '').length + ':' + (localStorage.getItem('fl_meta_monthly') || '').length;
   const initialFp = fingerprint();
   /* at most one automatic reload every 5 minutes — Jo's tablet kept reloading and the dashboard flickered */
   FLApp.onSync(state => {
@@ -1067,7 +1088,7 @@ const backMonths = (n, y, m) => { const out = []; for (let i = n - 1; i >= 0; i-
   top.insertBefore(cmd, links);
   cmd.appendChild(links);
   const tick = () => { document.getElementById('clock').textContent = new Date().toLocaleString('en-GB',
-    { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' GST'; };
+    { weekday: 'short', day: '2-digit', month: 'short' }); };   /* the time lives in the Live chip only */
   tick(); setInterval(tick, 30000);
   const setLive = (cls, txt) => { const d = document.getElementById('liveDot'); d.className = 'live ' + cls; document.getElementById('liveTxt').textContent = txt; };
   const stamp = () => 'Live · ' + new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -1554,5 +1575,6 @@ const gpCls = g => g >= GPT ? 'ok' : g >= GPT - 10 ? 'mid' : 'bad';
 })();
 function fmtDay(d) { return d ? new Date(d + 'T00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '—'; }
 </script>
+<script src="shell.js"></script>
 </body>
 </html>

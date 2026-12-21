@@ -1121,7 +1121,7 @@ const FLApp = (() => {
   /* Only the email preference is a setting. The GP target, the cut-off day and the
      commission rate are deliberately NOT settings: all three appear on, or decide, the
      documents Jo approves. Sajith's instruction — do not touch that area. */
-  const SETTING_DEFAULTS = { emailMode: 'off', announce: '', targets: '' };
+  const SETTING_DEFAULTS = { emailMode: 'off', announce: '', targets: '', occDone: '' };
   function appSettings() {
     const s = (metaDoc().settings) || {};
     const out = {};
@@ -1138,8 +1138,66 @@ const FLApp = (() => {
     d.updated = new Date().toISOString();
     localStorage.setItem(META_KEY, JSON.stringify(d));
     markDirty('meta_monthly');
-    if (currentUser()) recordEvent('Setting changed: ' + key + ' = ' + (key === 'announce' ? (value ? 'banner published' : 'banner removed') : key === 'targets' ? 'sales targets updated' : value), currentUser().name);
+    if (currentUser()) recordEvent('Setting changed: ' + key + ' = ' + (key === 'announce' ? (value ? 'banner published' : 'banner removed') : key === 'occDone' ? 'client occasion marked done' : key === 'targets' ? 'sales targets updated' : value), currentUser().name);
     scheduleSync();
+  }
+
+  /* ── Occasion reminders (admin only, Dec 2026) ──────────────────────────
+     A client occasion comes back every year on the same day. From 7 days
+     before, Home, the dashboard (admin only), Client Occasions and a daily PC
+     pop-up remind him. From event sheets only birthdays and anniversaries count
+     (a proposal or baby shower does not repeat); every occasion he adds by hand
+     on Client Occasions counts. "Done for this year" marks ride in the synced
+     settings, so marking one on any device clears it everywhere. */
+  const OCC_REPEATS = /birthday|anniversary/i;
+  function occDoneMap() { try { return JSON.parse(appSettings().occDone || '{}') || {}; } catch (e) { return {}; } }
+  function occasionsUpcoming(days) {
+    days = days == null ? 7 : days;
+    const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+    const done = occDoneMap(), out = [];
+    const add = (src, id, name, occasion, date, mobile, orderNo) => {
+      if (!date || !/^\d{4}-\d{2}-\d{2}/.test(date)) return;
+      const mo = +date.slice(5, 7) - 1, da = +date.slice(8, 10);
+      const at = y => { const d = new Date(y, mo, da); if (d.getMonth() !== mo) d.setDate(0); return d; };  /* 29 Feb → 28 Feb */
+      let next = at(t0.getFullYear());
+      if (next < t0) next = at(t0.getFullYear() + 1);
+      const away = Math.round((next - t0) / 864e5);
+      if (away > days) return;
+      const key = src + ':' + id + ':' + next.getFullYear();
+      if (done[key]) return;
+      out.push({ key, id, source: src, name: name || 'Client', occasion, mobile: mobile || '', orderNo: orderNo || '', next: localISO(next), days: away });
+    };
+    eventsAll().forEach(e => { if (OCC_REPEATS.test(e.occasion || '')) add('event', e.id, e.name, e.occasion.trim(), e.date, e.mobile, e.orderNo); });
+    occasionsAll().forEach(o => add('occasion', o.id, o.name, (o.occasion || 'Occasion').trim(), o.date, o.mobile, ''));
+    return out.sort((a, b) => a.days - b.days || a.name.localeCompare(b.name));
+  }
+  function occasionMarkDone(key) {
+    const m = occDoneMap(), keepFrom = new Date().getFullYear() - 1;
+    m[key] = localISO();
+    Object.keys(m).forEach(k => { if (+k.split(':').pop() < keepFrom) delete m[k]; });   /* old years drop off */
+    setAppSetting('occDone', JSON.stringify(m));
+  }
+  /* "in 6 days" / "tomorrow" / "today" */
+  function occWhen(n) { return n === 0 ? 'today' : n === 1 ? 'tomorrow' : 'in ' + n + ' days'; }
+  /* the PC pop-up: desktop app only, admin only, at most once a day */
+  function occasionPopup() {
+    try {
+      if (!window.flUpdate || !isAdmin() || typeof Notification === 'undefined') return;
+      const day = localISO();
+      if (localStorage.getItem('fl_occ_popup_day') === day) return;
+      const list = occasionsUpcoming(7);
+      if (!list.length) return;
+      const MS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      const line = o => { const d = new Date(o.next + 'T00:00:00'); return o.name + ' · ' + o.occasion + ' · ' + (o.days < 2 ? occWhen(o.days) : d.getDate() + ' ' + MS[d.getMonth()]); };
+      const show = () => {
+        const n = new Notification(list.length === 1 ? 'A client occasion this week' : list.length + ' client occasions this week',
+          { body: list.slice(0, 3).map(line).join('\n') + (list.length > 3 ? '\n+ ' + (list.length - 3) + ' more' : '') });
+        n.onclick = () => { try { window.focus(); } catch (e) {} location.href = 'occasions.html#soon'; };
+        localStorage.setItem('fl_occ_popup_day', day);
+      };
+      if (Notification.permission === 'granted') show();
+      else if (Notification.permission !== 'denied') Notification.requestPermission().then(p => { if (p === 'granted') show(); });
+    } catch (e) {}
   }
 
   function appVersion() { return APP_VERSION; }
@@ -1156,21 +1214,21 @@ const FLApp = (() => {
      run long afterwards. (Same trap as SETTING_DEFAULTS, Sep 2026.) */
   const WHATS_NEW = {
     admin: [
-      ['Share month', 'GP sheets › Events › open a month › Share month sends every card for that month at once, with a month-total card first and the message already written.'],
-      ['Tracker needs every box', 'Adding an order now asks for every box except discount, and tells you which ones are missing.'],
-      ['Get latest', 'The gold button at the top of the dashboard brings in everyone\'s newest changes straight away.'],
-      ['Event Outlook', 'A new panel on the dashboard shows how busy the next 15 days are, with busy days (3 or more events) in amber.'],
-      ['Busy days', 'The Event Calendar shows the busy days in the next 60 days.'],
-      ['Sync is faster', 'Data now comes down in small pieces, so sync no longer gets stuck.']
+      ['A new look', 'Calmer dark background, the real Flowers.ae logo, cleaner icons and a little movement when pages open.'],
+      ['Menu on every page', 'On the PC, the strip on the left: point at it to see the names, click to jump to any page. On the phone, the menu is at the bottom.'],
+      ['Uses your whole screen', 'On big screens, pages spread out. GP sheets shows two events per row.'],
+      ['Client occasion reminder', '7 days before a client birthday or anniversary you get a pop-up, a line on Home and the dashboard, and a Coming up list in Client Occasions with WhatsApp, Call and Done.'],
+      ['Invoice tick is instant', 'Ticking Requested for invoice in the Tracker now shows the invoice number box straight away.']
     ],
     ceo: [
-      ['Get latest', 'The gold button at the top of the dashboard brings in everyone\'s newest changes straight away.'],
-      ['Event Outlook', 'A new panel on the dashboard shows how busy the next 15 days are, with busy days (3 or more events) in amber.'],
-      ['Fairer "vs last year"', 'This month is now compared with last year using events up to today only.']
+      ['A new look', 'Calmer dark background, the real Flowers.ae logo, cleaner icons and a little movement when pages open.'],
+      ['Menu on every page', 'On the PC, the strip on the left: point at it to see the names, click to jump to any page. On the phone, the menu is at the bottom.'],
+      ['Uses your whole screen', 'On big screens, pages spread out. GP sheets shows two events per row.']
     ],
     finance: [
-      ['Get latest', 'The gold button at the top of the dashboard brings in everyone\'s newest changes straight away.'],
-      ['Event Outlook', 'A new panel on the dashboard shows how busy the next 15 days are, with busy days (3 or more events) in amber.']
+      ['A new look', 'Calmer dark background, the real Flowers.ae logo, cleaner icons and a little movement when pages open.'],
+      ['Menu on every page', 'On the PC, the strip on the left: point at it to see the names, click to jump to any page. On the phone, the menu is at the bottom.'],
+      ['Uses your whole screen', 'On big screens, pages spread out. GP sheets shows two events per row.']
     ]
   };
   const SEEN_VERSION_KEY = 'fl_last_version';
@@ -1857,7 +1915,7 @@ const FLApp = (() => {
      New releases are published to Supabase storage. Phones get a
      tap-to-update banner; the Windows app downloads silently via
      electron-updater and the banner restarts it. */
-  const APP_VERSION = '5.7.50';
+  const APP_VERSION = '5.7.51';
   const UPDATE_BASE = SYNC.url + '/storage/v1/object/public/updates';
   const IS_ELECTRON = /electron/i.test(navigator.userAgent);
 
@@ -2427,7 +2485,7 @@ const FLApp = (() => {
      still yesterday until 4am here */
   function localISO(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 
-  return { localISO, register, login, logout, currentUser, guard, docs, getDoc, saveDoc, deleteDoc, activityLog, notify,
+  return { localISO, occasionsUpcoming, occasionMarkDone, occWhen, occasionPopup, register, login, logout, currentUser, guard, docs, getDoc, saveDoc, deleteDoc, activityLog, notify,
     appSettings, setAppSetting, appVersion, publishedVersion, storageStats, dataCheck,
     whatsNewFor, renderWhatsNew, markWhatsNewSeen,
     permissions, exportBackup, enquiryBuckets, bookedByMonth,
